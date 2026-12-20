@@ -40,6 +40,7 @@ import { AuthService } from './auth/auth.service';
 import { AuthController } from './auth/auth.controller';
 import { AdminController } from './admin/admin.controller';
 import { FilesController } from './files/files.controller';
+import { StorageService } from './files/storage.service';
 
 @Module({ providers: [MailService, NotificationsService], exports: [MailService, NotificationsService] })
 export class NotificationsModule {}
@@ -90,7 +91,7 @@ export class ReportsModule {}
 @Module({ imports: [NotificationsModule], providers: [AuthService], controllers: [AuthController], exports: [AuthService] })
 export class AuthModule {}
 
-@Module({ imports: [AuthModule], controllers: [AdminController, FilesController] })
+@Module({ imports: [AuthModule], providers: [StorageService], controllers: [AdminController, FilesController] })
 export class AdminModule {}
 
 export const FEATURE_MODULES = [

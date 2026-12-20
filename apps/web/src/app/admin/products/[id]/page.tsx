@@ -111,7 +111,7 @@ function ImagesCard({ product, onChange }: { product: any; onChange: () => void 
   const upload = (file: File) => run('img', async () => {
     const u = await api.post('/files/upload-url', { fileName: file.name, contentType: file.type, sizeBytes: file.size, purpose: 'product' });
     const r = await fetch(u.uploadUrl, { method: 'PUT', body: file, headers: { 'content-type': file.type } });
-    if (!r.ok) throw new Error(`Upload to storage failed (${r.status}). Check the S3 settings.`);
+    if (!r.ok) throw new Error(`Upload to storage failed (${r.status}). Check the file storage settings.`);
     await api.post(`/products/${product.id}/images`, { fileId: u.fileId, altText: product.name, sortOrder: product.images.length });
     onChange();
   }, 'Image uploaded');

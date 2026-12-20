@@ -7,7 +7,7 @@ Web-based wholesale e-commerce and inventory system for a small distribution bus
 
 | Part | Stack |
 |---|---|
-| `apps/api` | NestJS 11 (REST + Swagger), Prisma 6, PostgreSQL 16, Redis/BullMQ, S3-compatible storage, Stripe, SMTP |
+| `apps/api` | NestJS 11 (REST + Swagger), Prisma 6, PostgreSQL 16, Redis/BullMQ, file storage on local disk/NAS or S3, Stripe, SMTP |
 | `apps/web` | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, SWR |
 
 It is a modular monolith: one API process with one module per business area, and one PostgreSQL database. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, data rules and accounting postings.
@@ -31,7 +31,7 @@ It is a modular monolith: one API process with one module per business area, and
 
 ## Quick start (local development)
 
-Requirements: Node 22, PostgreSQL 16 and Redis 7. MinIO and Mailpit are optional; without them, image uploads and email are disabled.
+Requirements: Node 22, PostgreSQL 16 and Redis 7. Mailpit is optional; without it, email is disabled. Uploaded files are stored in the folder `STORAGE_LOCAL_PATH` (see [File storage](#file-storage-local-disk-nas-or-s3)).
 
 Install dependencies:
 
@@ -93,7 +93,7 @@ The seed creates these users. The password is `ChangeMe123!`, or the value of `A
 
 ## Running with Docker
 
-`docker-compose.yml` runs PostgreSQL, Redis, MinIO, Mailpit, a one-shot migration job, the API and the web app.
+`docker-compose.yml` runs PostgreSQL, Redis, Mailpit, a one-shot migration job, the API and the web app.
 
 Create the environment file, then set every value marked `CHANGE_ME` in it:
 
@@ -115,11 +115,44 @@ docker compose run --rm migrate npm run seed
 
 - Storefront and back office: http://localhost:3000
 - Mail catcher: http://localhost:8025
-- MinIO console: http://localhost:9001
 
 Compose refuses to start until the required secrets are set, and in production the API refuses to boot with a placeholder or short `JWT_ACCESS_SECRET`. `API_INTERNAL_URL` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` are compiled into the web build, so rebuild the `web` image after changing them.
 
-For production, put a TLS-terminating reverse proxy in front of `web` (port 3000), and in front of MinIO if browsers upload to it directly. Point `APP_URL` and `S3_PUBLIC_ENDPOINT` at the public URLs, and use a managed PostgreSQL with backups.
+For production, put a TLS-terminating reverse proxy in front of `web` (port 3000). Point `APP_URL` at the public URL, and use a managed PostgreSQL with backups.
+
+## File storage: local disk, NAS or S3
+
+Product images, proof-of-delivery photos and uploaded documents are stored by the API. `STORAGE_DRIVER` picks where:
+
+- **`local`** (default): a folder. The browser uploads and downloads through the API with short-lived signed links (`/api/v1/files/:id/content`), so nothing but the web app has to be reachable.
+- **`s3`**: an S3-compatible bucket (AWS S3, MinIO, R2) with presigned URLs. Set the `S3_*` variables; in Docker, also run `docker compose --profile s3 up -d` for the bundled MinIO, and put a reverse proxy in front of it in production.
+
+Files are kept as `<purpose>/<yyyy-mm>/<uuid>-<name>`, e.g. `product/2026-12/…-photo.jpg`. The database (`FileObject`) holds the metadata, so back up the folder and the database together.
+
+### On a NAS share
+
+**API run directly on Windows** (`npm run dev`): set `STORAGE_LOCAL_PATH=Y:\wholesale-erp` in `apps/api/.env`. A mapped drive letter only exists for the logged-in user; if the API runs as a Windows service or scheduled task, use the UNC path instead, e.g. `\\NAS\share\wholesale-erp`.
+
+**API in Docker** (Docker Desktop cannot see mapped drives): the container mounts the share itself over SMB. Create the folder on the NAS, set these in `.env` (if `Y:` is mapped to `\\NAS\share`):
+
+```
+NAS_HOST=NAS
+NAS_SHARE=//NAS/share/wholesale-erp
+NAS_USER=erp
+NAS_PASSWORD=...
+```
+
+then start with the NAS override:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.nas.yml up -d --build
+```
+
+The files then appear in `Y:\wholesale-erp`. If the mount fails, try `NAS_SMB_VERSION=2.1` or the NAS's IP address in `NAS_HOST`.
+
+**Docker running on the NAS itself** (Synology, QNAP): skip the override and bind-mount the folder into the `api` service, e.g. `/volume1/wholesale-erp:/data/files`, writable by uid 1000.
+
+Moving from MinIO to local storage: copy the bucket's contents into the folder (same key layout, e.g. `mc mirror local/wholesale /path/to/folder`) and set `STORAGE_DRIVER=local`. Existing rows keep working because files are looked up by key.
 
 ## Stripe
 
@@ -181,4 +214,4 @@ apps/web/
 - **Storefront price sorting** sorts within the current page of results, because prices are resolved per customer after the query.
 - **Draft orders** cannot be edited after saving; cancel and re-create them, or use *Buy again*.
 - The UI is light-mode only, and English/US formats only.
-- Stripe, S3/MinIO uploads and SMTP delivery are implemented but were not exercised against live services in this build; the e2e suite runs with those integrations disabled.
+- Stripe, S3/MinIO uploads, the SMB/NAS mount and SMTP delivery are implemented but were not exercised against live services in this build; the e2e suite runs with those integrations disabled.

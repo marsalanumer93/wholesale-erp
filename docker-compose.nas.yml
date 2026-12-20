@@ -1,0 +1,20 @@
+# Stores uploaded files on a NAS share (SMB/CIFS) instead of a Docker volume.
+# Use with:  docker compose -f docker-compose.yml -f docker-compose.nas.yml up -d --build
+#
+# Docker cannot see Windows mapped drive letters (e.g. Y:), so the container mounts the share itself.
+# If Y: is mapped to \\NAS\share and you want files in Y:\wholesale-erp, set in .env:
+#   NAS_HOST=NAS                       (NAS host name or IP address)
+#   NAS_SHARE=//NAS/share/wholesale-erp
+#   NAS_USER=...  NAS_PASSWORD=...     (an account with read/write access to that folder)
+# The folder must already exist on the NAS.
+#
+# Running Docker on the NAS itself (Synology, QNAP...)? Skip this file and bind-mount the folder instead, e.g.
+#   services: { api: { volumes: ["/volume1/wholesale-erp:/data/files"] } }   (writable by uid 1000)
+volumes:
+  filestore:
+    driver: local
+    driver_opts:
+      type: cifs
+      device: ${NAS_SHARE:?set NAS_SHARE, e.g. //NAS/share/wholesale-erp}
+      # uid/gid 1000 is the "node" user the API runs as.
+      o: "addr=${NAS_HOST:?set NAS_HOST},username=${NAS_USER:?set NAS_USER},password=${NAS_PASSWORD:?set NAS_PASSWORD},uid=1000,gid=1000,file_mode=0660,dir_mode=0770,vers=${NAS_SMB_VERSION:-3.0}"

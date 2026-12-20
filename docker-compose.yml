@@ -1,5 +1,8 @@
-# Local / single-server stack: PostgreSQL, Redis, MinIO (S3), Mailpit (SMTP), API and web.
+# Local / single-server stack: PostgreSQL, Redis, Mailpit (SMTP), API and web.
+# Uploaded files go to the "filestore" volume. To keep them on a NAS share, add docker-compose.nas.yml (see README).
 # Start:   docker compose up -d --build
+# On NAS:  docker compose -f docker-compose.yml -f docker-compose.nas.yml up -d --build
+# With S3: set STORAGE_DRIVER=s3 and add --profile s3 to run the bundled MinIO
 # Seed:    docker compose run --rm migrate npm run seed     (demo data, optional)
 # Secrets: copy .env.docker.example to .env and change every value marked CHANGE ME.
 name: wholesale-erp
@@ -11,12 +14,14 @@ x-api-env: &api-env
   DATABASE_URL: postgresql://${POSTGRES_USER:-wholesale}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-wholesale}?schema=public
   REDIS_URL: redis://redis:6379
   JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
+  STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+  STORAGE_LOCAL_PATH: /data/files
   S3_ENDPOINT: http://minio:9000
   S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
   S3_REGION: us-east-1
   S3_BUCKET: ${S3_BUCKET:-wholesale}
   S3_ACCESS_KEY: ${MINIO_ROOT_USER:-wholesale}
-  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-}
   S3_FORCE_PATH_STYLE: "true"
   STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
   STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
@@ -51,12 +56,14 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # S3 storage, only with --profile s3 (and STORAGE_DRIVER=s3).
   minio:
     image: minio/minio:latest
+    profiles: [s3]
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-wholesale}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
     ports: ["9000:9000", "127.0.0.1:9001:9001"]
     volumes: [miniodata:/data]
     healthcheck:
@@ -68,11 +75,12 @@ services:
   # Creates the bucket and allows browser uploads (CORS) once MinIO is up.
   minio-init:
     image: minio/mc:latest
+    profiles: [s3]
     depends_on:
       minio: { condition: service_healthy }
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-wholesale}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
       S3_BUCKET: ${S3_BUCKET:-wholesale}
     entrypoint: >
       sh -c "mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD &&
@@ -99,7 +107,7 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
-      minio-init: { condition: service_completed_successfully }
+    volumes: [filestore:/data/files]
     ports: ["127.0.0.1:4000:4000"]
     restart: unless-stopped
 
@@ -119,3 +127,4 @@ volumes:
   pgdata:
   redisdata:
   miniodata:
+  filestore:

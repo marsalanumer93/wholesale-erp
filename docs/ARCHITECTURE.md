@@ -6,7 +6,7 @@
 Browser ──► Next.js (apps/web, :3000) ──/api/v1/* rewrite──► NestJS API (apps/api, :4000)
                                                                  │
                     ┌───────────────┬───────────────┬────────────┼─────────────┬──────────────┐
-               PostgreSQL         Redis          S3/MinIO      Stripe         SMTP
+               PostgreSQL         Redis       Disk/NAS or S3   Stripe         SMTP
         (all business data,  (cache, BullMQ   (presigned    (PaymentIntents (transactional
          ledgers, triggers)   email + jobs)    up/download)  + webhook)      email)
 ```
@@ -33,7 +33,7 @@ Browser ──► Next.js (apps/web, :3000) ──/api/v1/* rewrite──► Nes
 | `dashboard` | KPI and chart queries (cached in Redis for 60 s) |
 | `storefront` | Public catalog with per-customer prices, cart, checkout, order lists, the customer's own orders, invoices, statement and returns |
 | `documents` | PDFs: invoice, packing slip, pick list, delivery note, purchase order, statement, payment receipt |
-| `files` | Presigned S3 upload/download URLs; product images are publicly readable through a redirect |
+| `files` | Signed upload/download URLs to a local folder/NAS share (served by the API, HMAC-signed) or an S3 bucket (presigned); product images are publicly readable at `/files/public/:id` |
 | `notifications` | In-app notifications and queued email (BullMQ); daily low-stock scan and overdue-invoice marking |
 
 Cross-cutting code in `src/common`:

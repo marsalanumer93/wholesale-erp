@@ -24,6 +24,7 @@ COPY --from=build /app/node_modules node_modules
 RUN npm prune --omit=dev --workspace apps/api --include-workspace-root=false && npm cache clean --force
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY --from=build /app/apps/api/prisma apps/api/prisma
+RUN mkdir -p /data/files && chown node:node /data/files
 USER node
 WORKDIR /app/apps/api
 EXPOSE 4000
