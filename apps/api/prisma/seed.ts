@@ -49,7 +49,7 @@ async function main() {
   }
   for (const code of ['RECEIVING', 'QUARANTINE', 'SHIPPING']) await prisma.warehouseLocation.upsert({ where: { warehouseId_code: { warehouseId: wh.id, code } }, create: { warehouseId: wh.id, code, type: code === 'QUARANTINE' ? 'QUARANTINE' : 'DOCK', isPickable: false }, update: {} });
   if (!(await prisma.companySettings.findFirst())) {
-    await prisma.companySettings.create({ data: { companyName: 'Acme Wholesale Supply', legalName: 'Acme Wholesale Supply LLC', email: 'orders@example.com', phone: '(555) 010-2000', addressLine1: '100 Distribution Way', city: 'Columbus', state: 'OH', postalCode: '43004', defaultWarehouseId: wh.id, requireOrderApprovalAbove: D(25000), requirePoApprovalAbove: D(5000), defaultCreditLimit: D(5000), lowStockEmailRecipients: [], invoiceFooter: 'Thank you for your business. Late payments are subject to 1.5% monthly finance charge.' } });
+    await prisma.companySettings.create({ data: { companyName: 'DAA Wholesale', legalName: 'DAA Wholesale', email: 'orders@example.com', phone: '(555) 010-2000', addressLine1: '100 Distribution Way', city: 'Columbus', state: 'OH', postalCode: '43004', defaultWarehouseId: wh.id, requireOrderApprovalAbove: D(25000), requirePoApprovalAbove: D(5000), defaultCreditLimit: D(5000), lowStockEmailRecipients: [], invoiceFooter: 'Thank you for your business. Late payments are subject to 1.5% monthly finance charge.' } });
   }
   await prisma.taxRate.upsert({ where: { code: 'OH-STD' }, create: { code: 'OH-STD', name: 'Ohio sales tax', rate: D('0.0725'), jurisdiction: 'OH', isDefault: true }, update: {} });
 

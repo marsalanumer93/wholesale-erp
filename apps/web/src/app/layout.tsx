@@ -3,7 +3,7 @@ import './globals.css';
 import { Providers } from './providers';
 
 export const metadata: Metadata = {
-  title: { default: 'Wholesale Supply', template: '%s · Wholesale Supply' },
+  title: { default: 'DAA Wholesale', template: '%s · DAA Wholesale' },
   description: 'B2B wholesale ordering, inventory and operations',
 };
 

@@ -14,6 +14,8 @@
 #      with a free HTTPS certificate. Otherwise it prints how to point your
 #      existing proxy (Cloudflare Tunnel, Nginx Proxy Manager, nginx) at the port.
 # Running it again updates the app to the latest version and keeps your data.
+# It also turns on automatic updates: a systemd timer checks GitHub every 5 minutes
+# and runs deploy/auto-update.sh when main has new commits.
 set -euo pipefail
 
 # Wrapped in { } so the whole script is read before it runs (safe with curl | bash).
@@ -123,6 +125,33 @@ for _ in $(seq 1 60); do
   sleep 5
 done
 [ "$OK" -eq 1 ] || die "The app did not start. Send the output of: cd $DIR && docker compose -f docker-compose.yml -f deploy/docker-compose.server.yml logs --tail=50"
+
+say "Turning on automatic updates (checks GitHub every 5 minutes)"
+cat > /etc/systemd/system/wholesale-erp-update.service <<EOF
+[Unit]
+Description=Update Wholesale ERP from GitHub when there are new changes
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $DIR/deploy/auto-update.sh
+StandardOutput=append:/var/log/wholesale-erp-update.log
+StandardError=append:/var/log/wholesale-erp-update.log
+EOF
+cat > /etc/systemd/system/wholesale-erp-update.timer <<EOF
+[Unit]
+Description=Check GitHub for Wholesale ERP updates every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now wholesale-erp-update.timer >/dev/null 2>&1
 
 URL=""
 if command -v apache2ctl >/dev/null; then
