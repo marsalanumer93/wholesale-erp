@@ -65,7 +65,7 @@ It prints the admin password at the end. Running it again updates the app and ke
 
 ## Quick start (local development)
 
-Requirements: Node 22, PostgreSQL 16 and Redis 7. MinIO and Mailpit are optional; without them, image uploads and email are disabled.
+Requirements: Node 22, PostgreSQL 16 and Redis 7. S3-compatible storage and an SMTP server are optional; without them, image uploads and email are disabled.
 
 Install dependencies:
 
@@ -127,7 +127,7 @@ The seed creates these users. The password is `ChangeMe123!`, or the value of `A
 
 ## Running with Docker
 
-`docker-compose.yml` runs PostgreSQL, Redis, MinIO, Mailpit, a one-shot migration job, the API and the web app.
+`docker-compose.yml` runs PostgreSQL, Redis, SeaweedFS (S3-compatible file storage), Mailpit, a one-shot migration job, the API, the web app and an nginx gateway. The gateway serves the site and uploaded files on one port (3000), so browsers never talk to the storage server directly.
 
 Create the environment file, then set every value marked `CHANGE_ME` in it:
 
@@ -149,11 +149,10 @@ docker compose run --rm migrate npm run seed
 
 - Storefront and back office: http://localhost:3000
 - Mail catcher: http://localhost:8025
-- MinIO console: http://localhost:9001
 
 Compose refuses to start until the required secrets are set, and in production the API refuses to boot with a placeholder or short `JWT_ACCESS_SECRET`. `API_INTERNAL_URL` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` are compiled into the web build, so rebuild the `web` image after changing them.
 
-For production, put a TLS-terminating reverse proxy in front of `web` (port 3000), and in front of MinIO if browsers upload to it directly. Point `APP_URL` and `S3_PUBLIC_ENDPOINT` at the public URLs, and use a managed PostgreSQL with backups.
+For production, put a TLS-terminating reverse proxy in front of the gateway (port 3000) and set `APP_URL` to the public URL (`S3_PUBLIC_ENDPOINT` defaults to it), and use a managed PostgreSQL with backups.
 
 ## Stripe
 
@@ -215,4 +214,4 @@ apps/web/
 - **Storefront price sorting** sorts within the current page of results, because prices are resolved per customer after the query.
 - **Draft orders** cannot be edited after saving; cancel and re-create them, or use *Buy again*.
 - The UI is light-mode only, and English/US formats only.
-- Stripe, S3/MinIO uploads and SMTP delivery are implemented but were not exercised against live services in this build; the e2e suite runs with those integrations disabled.
+- Stripe, S3 uploads and SMTP delivery are implemented but were not exercised against live services in this build; the e2e suite runs with those integrations disabled.

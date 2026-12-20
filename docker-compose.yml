@@ -1,4 +1,5 @@
-# Local / single-server stack: PostgreSQL, Redis, MinIO (S3), Mailpit (SMTP), API and web.
+# Local / single-server stack: PostgreSQL, Redis, SeaweedFS (S3 file storage), Mailpit (SMTP),
+# API, web, and an nginx gateway that serves the site and uploaded files on one port (3000).
 # Start:   docker compose up -d --build
 # Seed:    docker compose run --rm migrate npm run seed     (demo data, optional)
 # Secrets: copy .env.docker.example to .env and change every value marked CHANGE ME.
@@ -11,12 +12,12 @@ x-api-env: &api-env
   DATABASE_URL: postgresql://${POSTGRES_USER:-wholesale}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-wholesale}?schema=public
   REDIS_URL: redis://redis:6379
   JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
-  S3_ENDPOINT: http://minio:9000
-  S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+  S3_ENDPOINT: http://storage:8333
+  S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-${APP_URL:-http://localhost:3000}}
   S3_REGION: us-east-1
   S3_BUCKET: ${S3_BUCKET:-wholesale}
-  S3_ACCESS_KEY: ${MINIO_ROOT_USER:-wholesale}
-  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+  S3_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-wholesale}
+  S3_SECRET_KEY: ${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY}
   S3_FORCE_PATH_STYLE: "true"
   STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
   STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
@@ -51,32 +52,39 @@ services:
       retries: 20
     restart: unless-stopped
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  # S3-compatible file storage (product images, documents). Browsers reach it
+  # through the gateway at /<bucket>/..., so no separate port or CORS is needed.
+  storage:
+    image: chrislusf/seaweedfs:4.58
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        printf '{"identities":[{"name":"app","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}'
+        "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /tmp/s3.json &&
+        exec weed server -dir=/data -ip=storage -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=1024 -volume.max=0
+        -s3 -s3.port=8333 -s3.config=/tmp/s3.json
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-wholesale}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-    ports: ["9000:9000", "127.0.0.1:9001:9001"]
-    volumes: [miniodata:/data]
+      S3_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-wholesale}
+      S3_SECRET_KEY: ${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY}
+    volumes: [storagedata:/data]
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1"]
       interval: 5s
-      retries: 20
+      retries: 30
     restart: unless-stopped
 
-  # Creates the bucket and allows browser uploads (CORS) once MinIO is up.
-  minio-init:
-    image: minio/mc:latest
+  # Creates the bucket once storage is up (safe to run again).
+  storage-init:
+    image: chrislusf/seaweedfs:4.58
     depends_on:
-      minio: { condition: service_healthy }
+      storage: { condition: service_healthy }
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-wholesale}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
       S3_BUCKET: ${S3_BUCKET:-wholesale}
-    entrypoint: >
-      sh -c "mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD &&
-             mc mb --ignore-existing local/$$S3_BUCKET && echo bucket ready"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        echo "s3.bucket.create -name $$S3_BUCKET" | weed shell -master=storage:9333;
+        echo "s3.bucket.list" | weed shell -master=storage:9333 | grep -qw "$$S3_BUCKET" && echo bucket ready
     restart: "no"
 
   mailpit:
@@ -99,7 +107,7 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
-      minio-init: { condition: service_completed_successfully }
+      storage-init: { condition: service_completed_successfully }
     ports: ["127.0.0.1:4000:4000"]
     restart: unless-stopped
 
@@ -112,10 +120,19 @@ services:
         NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-}
     depends_on:
       api: { condition: service_healthy }
-    ports: ["3000:3000"]
+    restart: unless-stopped
+
+  # The one way in: the website at /, uploaded files at /<bucket>/.
+  gateway:
+    image: nginx:alpine
+    volumes: ["./deploy/gateway.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on:
+      web: { condition: service_started }
+      storage: { condition: service_healthy }
+    ports: ["3000:80"]
     restart: unless-stopped
 
 volumes:
   pgdata:
   redisdata:
-  miniodata:
+  storagedata:

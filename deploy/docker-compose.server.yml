@@ -2,21 +2,11 @@
 # except "gateway", which is the single way in (see deploy/gateway.conf).
 # GATEWAY_PORT and DOCKER_BRIDGE_IP are written to .env by install.sh.
 services:
-  minio:
-    ports: !reset []
   mailpit:
     ports: !reset []
   api:
     ports: !reset []
-  web:
-    ports: !reset []
   gateway:
-    image: nginx:alpine
-    volumes: ["./deploy/gateway.conf:/etc/nginx/conf.d/default.conf:ro"]
-    depends_on:
-      web: { condition: service_started }
-      minio: { condition: service_healthy }
-    ports:
+    ports: !override
       - "127.0.0.1:${GATEWAY_PORT:-8095}:80"
       - "${DOCKER_BRIDGE_IP:-172.17.0.1}:${GATEWAY_PORT:-8095}:80"
-    restart: unless-stopped

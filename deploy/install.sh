@@ -68,19 +68,17 @@ else
 fi
 cd "$DIR"
 
-FIRST_RUN=0
 if [ ! -f .env ]; then
-  FIRST_RUN=1
   say "Creating .env with random secrets"
   PORT=8095
   while ! port_free "$PORT"; do PORT=$((PORT + 1)); done
   BRIDGE_IP="$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
-  ADMIN_PW="$(openssl rand -base64 12 | tr -dc 'A-Za-z0-9' | head -c 12)Aa1!"
+  ADMIN_PW="$(openssl rand -hex 6)Aa1!"
   umask 077
   cat > .env <<EOF
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 JWT_ACCESS_SECRET=$(openssl rand -hex 48)
-MINIO_ROOT_PASSWORD=$(openssl rand -hex 24)
+STORAGE_SECRET_KEY=$(openssl rand -hex 24)
 APP_URL=https://$DOMAIN
 S3_PUBLIC_ENDPOINT=https://$DOMAIN
 ADMIN_PASSWORD=$ADMIN_PW
@@ -97,6 +95,10 @@ MAIL_FROM=
 EOF
   umask 022
 fi
+# Older installs used MinIO; give them the storage secret the current setup expects.
+if ! grep -q '^STORAGE_SECRET_KEY=' .env; then
+  echo "STORAGE_SECRET_KEY=$(openssl rand -hex 24)" >> .env
+fi
 PORT="$(grep -E '^GATEWAY_PORT=' .env | cut -d= -f2)"
 PORT="${PORT:-8095}"
 BRIDGE_IP="$(grep -E '^DOCKER_BRIDGE_IP=' .env | cut -d= -f2)"
@@ -106,9 +108,12 @@ COMPOSE=(docker compose -f docker-compose.yml -f deploy/docker-compose.server.ym
 say "Building and starting the app (first time takes 5-15 minutes)"
 "${COMPOSE[@]}" up -d --build </dev/null
 
-if [ "$FIRST_RUN" -eq 1 ]; then
+SEEDED=0
+if [ ! -f .seeded ]; then
   say "Loading starting data (roles, chart of accounts, demo products and users)"
   "${COMPOSE[@]}" run --rm -T migrate npm run seed </dev/null
+  touch .seeded
+  SEEDED=1
 fi
 
 say "Waiting for the website to answer on port $PORT"
@@ -163,7 +168,8 @@ else
   echo "       scheme http, host ${BRIDGE_IP}, port $PORT"
   echo "   - nginx on this server:  proxy_pass http://127.0.0.1:$PORT;"
 fi
-if [ "$FIRST_RUN" -eq 1 ]; then
+if [ "$SEEDED" -eq 1 ]; then
+  ADMIN_PW="$(grep -E '^ADMIN_PASSWORD=' .env | cut -d= -f2-)"
   echo
   echo " Admin login:     admin@example.com"
   echo " Customer login:  buyer@cornermarket.example.com"

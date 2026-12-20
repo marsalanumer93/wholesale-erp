@@ -24,7 +24,7 @@ export class FilesController {
   constructor(private readonly config: ConfigService, private readonly prisma: PrismaService) {
     // This controller only signs URLs that the browser uses, so sign against the publicly reachable endpoint.
     this.bucket = config.get('S3_BUCKET', 'wholesale');
-    this.s3 = new S3Client({ region: config.get('S3_REGION', 'us-east-1'), endpoint: config.get('S3_PUBLIC_ENDPOINT') || config.get('S3_ENDPOINT') || undefined, forcePathStyle: config.get('S3_FORCE_PATH_STYLE') === 'true', credentials: { accessKeyId: config.get('S3_ACCESS_KEY', ''), secretAccessKey: config.get('S3_SECRET_KEY', '') } });
+    this.s3 = new S3Client({ region: config.get('S3_REGION', 'us-east-1'), endpoint: config.get('S3_PUBLIC_ENDPOINT') || config.get('S3_ENDPOINT') || undefined, forcePathStyle: config.get('S3_FORCE_PATH_STYLE') === 'true', requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED', credentials: { accessKeyId: config.get('S3_ACCESS_KEY', ''), secretAccessKey: config.get('S3_SECRET_KEY', '') } });
   }
 
   @Post('upload-url')

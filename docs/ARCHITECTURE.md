@@ -6,7 +6,7 @@
 Browser ──► Next.js (apps/web, :3000) ──/api/v1/* rewrite──► NestJS API (apps/api, :4000)
                                                                  │
                     ┌───────────────┬───────────────┬────────────┼─────────────┬──────────────┐
-               PostgreSQL         Redis          S3/MinIO      Stripe         SMTP
+               PostgreSQL         Redis          S3 storage    Stripe         SMTP
         (all business data,  (cache, BullMQ   (presigned    (PaymentIntents (transactional
          ledgers, triggers)   email + jobs)    up/download)  + webhook)      email)
 ```
