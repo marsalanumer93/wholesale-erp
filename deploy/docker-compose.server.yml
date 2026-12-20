@@ -1,0 +1,7 @@
+# Server overrides used by deploy/install.sh: only Apache faces the internet,
+# so every container port is bound to 127.0.0.1.
+services:
+  minio:
+    ports: !override ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+  web:
+    ports: !override ["127.0.0.1:3000:3000"]

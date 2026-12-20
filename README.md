@@ -48,6 +48,16 @@ If the site isn't running, open a terminal in the codespace and run:
 bash .devcontainer/start.sh
 ```
 
+## Put it on your own server (your own web address)
+
+On a Debian or Ubuntu server that already runs Apache, with your domain's DNS pointing to it, sign in over SSH and run one command (replace the domain with yours):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/marsalanumer93/wholesale-erp/main/deploy/install.sh | sudo bash -s -- shop.example.com
+```
+
+The script installs Docker, downloads the app to `/opt/wholesale-erp`, creates random secrets, starts everything, adds an Apache site for your domain with a free HTTPS certificate, and loads starting data. It prints the web address and the admin password when it finishes. Running it again updates the app to the latest version and keeps your data. The server needs at least 2 GB of memory and 10 GB of free disk; the script adds swap on smaller servers.
+
 ## Quick start (local development)
 
 Requirements: Node 22, PostgreSQL 16 and Redis 7. MinIO and Mailpit are optional; without them, image uploads and email are disabled.

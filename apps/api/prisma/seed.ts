@@ -54,7 +54,7 @@ async function main() {
   await prisma.taxRate.upsert({ where: { code: 'OH-STD' }, create: { code: 'OH-STD', name: 'Ohio sales tax', rate: D('0.0725'), jurisdiction: 'OH', isDefault: true }, update: {} });
 
   // --- Super Admin (always)
-  const hash = await bcrypt.hash(process.env.ADMIN_PASSWORD ?? 'ChangeMe123!', 12);
+  const hash = await bcrypt.hash(process.env.ADMIN_PASSWORD || 'ChangeMe123!', 12);
   const roleId = async (key: string) => (await prisma.role.findUniqueOrThrow({ where: { key } })).id;
   const mkEmployee = async (email: string, first: string, last: string, role: string, code: string, extra: Partial<Prisma.EmployeeCreateWithoutUserInput> = {}) =>
     prisma.user.upsert({
@@ -161,7 +161,7 @@ async function main() {
   };
   await syncSeq('CUSTOMER', 'C', 'customers');
   await syncSeq('SUPPLIER', 'S', 'suppliers');
-  console.log('Seeded reference + demo data. Default password for all demo users:', process.env.ADMIN_PASSWORD ?? 'ChangeMe123!');
+  console.log('Seeded reference + demo data. Default password for all demo users:', process.env.ADMIN_PASSWORD || 'ChangeMe123!');
 }
 
 main().catch((e) => { console.error(e); process.exit(1); }).finally(() => prisma.$disconnect());
