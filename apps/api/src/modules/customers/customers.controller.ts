@@ -1,6 +1,6 @@
 import { IsDecimalLike } from '../../common/validators';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags, OmitType, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsEmail, IsEnum, IsOptional, IsString, IsUUID, ValidateNested, IsDateString } from 'class-validator';
 import { AddressType, CustomerStatus, PaymentTermsType, Prisma } from '@prisma/client';
@@ -32,6 +32,7 @@ class CustomerDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => AddressDto) addresses?: AddressDto[];
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ContactDto) contacts?: ContactDto[];
 }
+class CustomerUpdateDto extends PartialType(OmitType(CustomerDto, ['addresses', 'contacts'] as const)) {}
 class CreditDto { @IsOptional() @IsDecimalLike() creditLimit?: number | string; @IsOptional() @IsEnum(PaymentTermsType) paymentTerms?: PaymentTermsType; @IsOptional() @IsBoolean() creditHold?: boolean; @IsOptional() @IsString() holdReason?: string }
 class CustomerQuery extends PageQuery { @IsOptional() @IsEnum(CustomerStatus) status?: CustomerStatus; @IsOptional() @IsUUID() groupId?: string }
 class ApproveDto extends CreditDto { @IsBoolean() approve: boolean; @IsOptional() @IsString() reason?: string }
@@ -96,9 +97,9 @@ export class CustomersController {
   }
 
   @Patch(':id') @RequirePermissions('customer.manage')
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() b: Partial<CustomerDto>, @CurrentUser() u: AuthUser) {
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() b: CustomerUpdateDto, @CurrentUser() u: AuthUser) {
     await this.orders.assertAccess(u, id);
-    const { addresses, contacts, creditLimit, paymentTerms, ...rest } = b;
+    const { creditLimit, paymentTerms, ...rest } = b;
     return this.prisma.run(async (tx) => {
       const before = await tx.customer.findUniqueOrThrow({ where: { id } });
       const c = await tx.customer.update({ where: { id }, data: { ...rest, email: rest.email?.toLowerCase(), discountPercent: rest.discountPercent !== undefined ? d(rest.discountPercent) : undefined, paymentTerms: can(u, 'customer.credit') ? paymentTerms : undefined } });

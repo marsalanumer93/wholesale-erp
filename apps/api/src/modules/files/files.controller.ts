@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Redirect } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { IsIn, IsInt, IsString, Max, Min } from 'class-validator';
@@ -22,8 +22,9 @@ class UploadDto { @IsString() fileName: string; @IsIn(ALLOWED) contentType: stri
 export class FilesController {
   private s3: S3Client; private bucket: string;
   constructor(private readonly config: ConfigService, private readonly prisma: PrismaService) {
+    // This controller only signs URLs that the browser uses, so sign against the publicly reachable endpoint.
     this.bucket = config.get('S3_BUCKET', 'wholesale');
-    this.s3 = new S3Client({ region: config.get('S3_REGION', 'us-east-1'), endpoint: config.get('S3_ENDPOINT') || undefined, forcePathStyle: config.get('S3_FORCE_PATH_STYLE') === 'true', credentials: { accessKeyId: config.get('S3_ACCESS_KEY', ''), secretAccessKey: config.get('S3_SECRET_KEY', '') } });
+    this.s3 = new S3Client({ region: config.get('S3_REGION', 'us-east-1'), endpoint: config.get('S3_PUBLIC_ENDPOINT') || config.get('S3_ENDPOINT') || undefined, forcePathStyle: config.get('S3_FORCE_PATH_STYLE') === 'true', credentials: { accessKeyId: config.get('S3_ACCESS_KEY', ''), secretAccessKey: config.get('S3_SECRET_KEY', '') } });
   }
 
   @Post('upload-url')
@@ -42,7 +43,8 @@ export class FilesController {
     return { url: await getSignedUrl(this.s3, new GetObjectCommand({ Bucket: f.bucket, Key: f.key }), { expiresIn: 300 }) };
   }
 
-  @Public() @Get('public/:id')
+  /** Redirects to a short-lived signed URL so product images work as plain <img src>. */
+  @Public() @Get('public/:id') @Redirect(undefined, 302)
   async publicUrl(@Param('id', ParseUUIDPipe) id: string) {
     const f = await this.prisma.fileObject.findUniqueOrThrow({ where: { id } });
     if (!f.key.startsWith('product/')) throw forbidden('Not public');

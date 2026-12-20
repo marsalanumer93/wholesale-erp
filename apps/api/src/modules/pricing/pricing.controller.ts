@@ -2,7 +2,7 @@ import { IsDecimalLike } from '../../common/validators';
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsDateString, IsEnum, IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsEnum, IsInt, Min, IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator';
 import { DiscountScope, DiscountType } from '@prisma/client';
 import { PrismaService } from '../../common/prisma.service';
 import { AuditService } from '../../common/audit.service';
@@ -23,8 +23,10 @@ class GroupPriceDto extends TierDto { @IsUUID() groupId: string }
 class DiscountDto {
   @IsOptional() @IsString() code?: string; @IsString() name: string; @IsEnum(DiscountType) type: DiscountType; @IsEnum(DiscountScope) scope: DiscountScope;
   @IsDecimalLike() value: number | string; @IsOptional() @IsUUID() targetId?: string; @IsOptional() @IsUUID() customerId?: string; @IsOptional() @IsUUID() customerGroupId?: string;
-  @IsOptional() @IsDecimalLike() minOrderAmount?: number | string; @IsOptional() @IsDateString() startsAt?: string; @IsOptional() @IsDateString() endsAt?: string; @IsOptional() usageLimit?: number; @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @IsDecimalLike() minOrderAmount?: number | string; @IsOptional() @IsDateString() startsAt?: string; @IsOptional() @IsDateString() endsAt?: string; @IsOptional() @IsInt() @Min(1) usageLimit?: number; @IsOptional() @IsBoolean() isActive?: boolean;
 }
+class GroupDto { @IsString() name: string; @IsOptional() @IsString() description?: string; @IsOptional() @IsDecimalLike() discountPercent?: number | string }
+class DiscountUpdateDto { @IsOptional() @IsBoolean() isActive?: boolean; @IsOptional() @IsDateString() endsAt?: string }
 class QuoteDto { @IsOptional() @IsUUID() customerId?: string; @IsUUID() variantId: string; @IsOptional() @IsUUID() unitId?: string; @IsOptional() @IsDecimalLike() quantity?: number | string }
 
 @ApiTags('Pricing') @ApiBearerAuth()
@@ -106,7 +108,7 @@ export class PricingController {
   @Get('groups') @RequirePermissions('pricing.view')
   groups() { return this.prisma.customerGroup.findMany({ include: { _count: { select: { customers: true, prices: true } } } }); }
   @Post('groups') @RequirePermissions('pricing.manage')
-  createGroup(@Body() b: { name: string; description?: string; discountPercent?: number }) { return this.prisma.customerGroup.create({ data: { name: b.name, description: b.description, discountPercent: d(b.discountPercent ?? 0) } }); }
+  createGroup(@Body() b: GroupDto) { return this.prisma.customerGroup.create({ data: { name: b.name, description: b.description, discountPercent: d(b.discountPercent ?? 0) } }); }
   @Post('group-prices') @RequirePermissions('pricing.manage')
   async groupPrice(@Body() b: GroupPriceDto, @CurrentUser() u: AuthUser) {
     const r = await this.prisma.customerGroupPrice.create({ data: { groupId: b.groupId, variantId: b.variantId, minQuantity: d(b.minQuantity), unitPrice: d(b.unitPrice), effectiveFrom: b.effectiveFrom ? new Date(b.effectiveFrom) : undefined, effectiveTo: b.effectiveTo ? new Date(b.effectiveTo) : null } });
@@ -120,5 +122,5 @@ export class PricingController {
   @Post('discounts') @RequirePermissions('discount.manage')
   createDiscount(@Body() b: DiscountDto) { return this.prisma.discount.create({ data: { ...b, value: d(b.value), minOrderAmount: b.minOrderAmount !== undefined ? d(b.minOrderAmount) : null, startsAt: b.startsAt ? new Date(b.startsAt) : null, endsAt: b.endsAt ? new Date(b.endsAt) : null } }); }
   @Patch('discounts/:id') @RequirePermissions('discount.manage')
-  updateDiscount(@Param('id', ParseUUIDPipe) id: string, @Body() b: { isActive?: boolean; endsAt?: string }) { return this.prisma.discount.update({ where: { id }, data: { isActive: b.isActive, endsAt: b.endsAt ? new Date(b.endsAt) : undefined } }); }
+  updateDiscount(@Param('id', ParseUUIDPipe) id: string, @Body() b: DiscountUpdateDto) { return this.prisma.discount.update({ where: { id }, data: { isActive: b.isActive, endsAt: b.endsAt ? new Date(b.endsAt) : undefined } }); }
 }

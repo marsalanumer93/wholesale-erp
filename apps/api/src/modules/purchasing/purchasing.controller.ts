@@ -1,6 +1,6 @@
 import { IsDecimalLike } from '../../common/validators';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags, PartialType } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsInt, IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator';
@@ -20,6 +20,7 @@ class SupplierDto {
   @IsOptional() @IsString() city?: string; @IsOptional() @IsString() state?: string; @IsOptional() @IsString() postalCode?: string; @IsOptional() @IsString() country?: string;
   @IsOptional() @IsEnum(PaymentTermsType) paymentTerms?: PaymentTermsType; @IsOptional() @IsInt() leadTimeDays?: number; @IsOptional() @IsString() notes?: string; @IsOptional() @IsBoolean() isActive?: boolean;
 }
+class SupplierUpdateDto extends PartialType(SupplierDto) {}
 class SupplierProductDto { @IsUUID() variantId: string; @IsOptional() @IsString() supplierSku?: string; @IsDecimalLike() unitCost: number | string; @IsOptional() @IsUUID() purchaseUnitId?: string; @IsOptional() @IsDecimalLike() conversionFactor?: number | string; @IsOptional() @IsDecimalLike() minOrderQty?: number | string; @IsOptional() @IsInt() leadTimeDays?: number; @IsOptional() @IsBoolean() isPreferred?: boolean }
 class PoLineDto { @IsUUID() variantId: string; @IsOptional() @IsUUID() unitId?: string; @IsDecimalLike() quantity: number | string; @IsOptional() @IsDecimalLike() unitCost?: number | string }
 class PoDto { @IsUUID() supplierId: string; @IsOptional() @IsUUID() warehouseId?: string; @IsOptional() @IsDateString() expectedDate?: string; @IsOptional() @IsDecimalLike() freightAmount?: number | string; @IsOptional() @IsDecimalLike() taxAmount?: number | string; @IsOptional() @IsString() notes?: string; @IsOptional() @IsString() supplierRef?: string; @IsArray() @ValidateNested({ each: true }) @Type(() => PoLineDto) items: PoLineDto[] }
@@ -57,7 +58,7 @@ export class PurchasingController {
     });
   }
   @Patch('suppliers/:id') @RequirePermissions('supplier.manage')
-  async updateSupplier(@Param('id', ParseUUIDPipe) id: string, @Body() b: Partial<SupplierDto>, @CurrentUser() u: AuthUser) {
+  async updateSupplier(@Param('id', ParseUUIDPipe) id: string, @Body() b: SupplierUpdateDto, @CurrentUser() u: AuthUser) {
     const s = await this.prisma.supplier.update({ where: { id }, data: b });
     await this.audit.log(this.prisma, { userId: u.id, action: 'supplier.update', entityType: 'Supplier', entityId: id, after: b });
     return s;

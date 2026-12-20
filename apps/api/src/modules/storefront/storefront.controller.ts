@@ -4,7 +4,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsEnum, IsIn, IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator';
-import { DeliveryMethod, Prisma } from '@prisma/client';
+import { AddressType, DeliveryMethod, Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma.service';
 import { AuthUser, CurrentUser, Public, RequirePermissions } from '../../common/auth/decorators';
 import { PageQuery, pageArgs, paged } from '../../common/pagination';
@@ -31,7 +31,12 @@ class CheckoutDto {
   @IsOptional() @IsString() customerPo?: string; @IsOptional() @IsString() notes?: string; @IsIn(['ON_ACCOUNT', 'CARD', 'ACH']) paymentMethod: 'ON_ACCOUNT' | 'CARD' | 'ACH'; @IsOptional() @IsString() discountCode?: string;
 }
 class ListDto { @IsString() name: string; @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => CartItemDto) items?: CartItemDto[] }
-class ReturnRequestDto { @IsUUID() salesOrderId: string; @IsString() reason: string; @IsArray() items: { salesOrderItemId: string; baseQuantity: number | string }[]; @IsOptional() @IsString() notes?: string }
+class StoreAddressDto {
+  @IsEnum(AddressType) type: AddressType; @IsString() line1: string; @IsOptional() @IsString() line2?: string; @IsString() city: string; @IsString() state: string; @IsString() postalCode: string;
+  @IsOptional() @IsString() attention?: string; @IsOptional() @IsString() phone?: string; @IsOptional() @IsBoolean() isDefault?: boolean;
+}
+class ReturnLineDto { @IsUUID() salesOrderItemId: string; @IsDecimalLike() baseQuantity: number | string }
+class ReturnRequestDto { @IsUUID() salesOrderId: string; @IsString() reason: string; @IsArray() @ValidateNested({ each: true }) @Type(() => ReturnLineDto) items: ReturnLineDto[]; @IsOptional() @IsString() notes?: string }
 
 /**
  * B2B storefront API. Prices are resolved per logged-in customer; guests and
@@ -108,7 +113,7 @@ export class StorefrontController {
     return {
       id: p.id, name: p.name, slug: p.slug, shortDescription: p.shortDescription, description: detail ? p.description : undefined, type: p.type,
       brand: p.brand?.name, category: p.category ? { name: p.category.name, slug: p.category.slug } : null, baseUnit: { id: p.baseUnit.id, code: p.baseUnit.code, name: p.baseUnit.name },
-      images: p.images.map((i: any) => ({ key: i.file.key, alt: i.altText })), attributes: detail ? p.attributes : undefined,
+      images: p.images.map((i: any) => ({ fileId: i.fileId, key: i.file.key, alt: i.altText })), attributes: detail ? p.attributes : undefined,
       fromPrice: prices.length ? Dec.min(...prices) : null, pricesHidden: customerId === undefined, variants,
     };
   }
@@ -131,7 +136,7 @@ export class StorefrontController {
       if (i.variant.orderMultiple && !r.baseQuantity.mod(d(i.variant.orderMultiple)).isZero()) warnings.push(`Order in multiples of ${i.variant.orderMultiple}`);
       if (available.lt(r.baseQuantity)) warnings.push(available.gt(0) ? `Only ${available} in stock — the rest will be backordered` : 'Out of stock — will be backordered');
       if (i.variant.product.status !== 'ACTIVE') warnings.push('No longer available');
-      return { id: i.id, variantId: i.variantId, sku: i.variant.sku, name: i.variant.product.name, variantName: i.variant.name, slug: i.variant.product.slug, image: i.variant.product.images[0]?.file.key,
+      return { id: i.id, variantId: i.variantId, sku: i.variant.sku, name: i.variant.product.name, variantName: i.variant.name, slug: i.variant.product.slug, image: i.variant.product.images[0]?.fileId,
         unit: { id: i.unitId, code: i.unit.code }, quantity: i.quantity, unitPrice: r.unitPrice, listUnitPrice: r.listUnitPrice, priceSource: r.source, lineTotal: money(r.unitPrice.mul(d(i.quantity))), nextBreak: r.nextBreak, warnings };
     }));
     const subtotal = money(sum(lines.map((l) => l.lineTotal)));
@@ -192,13 +197,21 @@ export class StorefrontController {
   @Get('lists') @RequirePermissions('store.shop')
   lists(@CurrentUser() u: AuthUser) { return this.prisma.shoppingList.findMany({ where: { customerId: this.customerOf(u) }, include: { items: { include: { variant: { select: { sku: true, product: { select: { name: true, slug: true } } } }, unit: true } } }, orderBy: { updatedAt: 'desc' } }); }
   @Post('lists') @RequirePermissions('store.shop')
-  createList(@Body() b: ListDto, @CurrentUser() u: AuthUser) {
-    return this.prisma.shoppingList.create({ data: { userId: u.id, customerId: this.customerOf(u), name: b.name, items: b.items ? { create: b.items.map((i) => ({ variantId: i.variantId, unitId: i.unitId!, quantity: d(i.quantity) })) } : undefined }, include: { items: true } });
+  async createList(@Body() b: ListDto, @CurrentUser() u: AuthUser) {
+    const customerId = this.customerOf(u);
+    const variants = b.items?.length ? await this.prisma.productVariant.findMany({ where: { id: { in: b.items.map((i) => i.variantId) }, deletedAt: null }, include: { product: { select: { baseUnitId: true } } } }) : [];
+    const items = (b.items ?? []).map((i) => {
+      const v = variants.find((x) => x.id === i.variantId);
+      if (!v) throw notFound('Product', i.variantId);
+      return { variantId: v.id, unitId: i.unitId ?? v.product.baseUnitId, quantity: d(i.quantity) };
+    });
+    return this.prisma.shoppingList.create({ data: { userId: u.id, customerId, name: b.name, items: items.length ? { create: items } : undefined }, include: { items: true } });
   }
   @Post('lists/:id/items') @RequirePermissions('store.shop')
   async addToList(@Param('id', ParseUUIDPipe) id: string, @Body() b: CartItemDto, @CurrentUser() u: AuthUser) {
     const l = await this.prisma.shoppingList.findFirstOrThrow({ where: { id, customerId: this.customerOf(u) } });
-    const v = await this.prisma.productVariant.findUniqueOrThrow({ where: { id: b.variantId }, include: { product: true } });
+    const v = await this.prisma.productVariant.findFirst({ where: { id: b.variantId, deletedAt: null }, include: { product: true } });
+    if (!v) throw notFound('Product', b.variantId);
     const unitId = b.unitId ?? v.product.baseUnitId;
     return this.prisma.shoppingListItem.upsert({ where: { shoppingListId_variantId_unitId: { shoppingListId: l.id, variantId: v.id, unitId } }, create: { shoppingListId: l.id, variantId: v.id, unitId, quantity: d(b.quantity) }, update: { quantity: d(b.quantity) } });
   }
@@ -218,7 +231,7 @@ export class StorefrontController {
     return { ...c, stripeCustomerId: undefined, notes: undefined, credit: c.paymentTerms === 'PREPAID' ? null : await this.credit.position(c.id) };
   }
   @Post('account/addresses') @RequirePermissions('store.account')
-  async addAddress(@Body() b: { type: 'BILLING' | 'SHIPPING'; line1: string; line2?: string; city: string; state: string; postalCode: string; attention?: string; phone?: string; isDefault?: boolean }, @CurrentUser() u: AuthUser) {
+  async addAddress(@Body() b: StoreAddressDto, @CurrentUser() u: AuthUser) {
     const customerId = this.customerOf(u);
     if (b.isDefault) await this.prisma.customerAddress.updateMany({ where: { customerId, type: b.type }, data: { isDefault: false } });
     return this.prisma.customerAddress.create({ data: { customerId, type: b.type, line1: b.line1, line2: b.line2, city: b.city, state: b.state, postalCode: b.postalCode, attention: b.attention, phone: b.phone, isDefault: !!b.isDefault } });
@@ -228,7 +241,13 @@ export class StorefrontController {
   @Get('orders/:id') @RequirePermissions('store.account')
   async myOrder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
     const o = await this.orders.get(u, id);
-    return { ...o, items: o.items.map((i: any) => ({ ...i, overrideById: undefined, overrideReason: undefined, priceRuleId: undefined })), shipments: o.shipments.map((s: any) => ({ id: s.id, number: s.number, status: s.status, carrier: s.carrier, trackingNumber: s.trackingNumber, trackingUrl: s.trackingUrl, dispatchedAt: s.dispatchedAt, deliveredAt: s.deliveredAt, receivedByName: s.receivedByName })) };
+    return {
+      ...o, items: o.items.map((i: any) => ({ ...i, overrideById: undefined, overrideReason: undefined, priceRuleId: undefined })),
+      statusHistory: o.statusHistory.map((h: any) => ({ toStatus: h.toStatus, createdAt: h.createdAt })),
+      returns: o.returns.map((r: any) => ({ id: r.id, number: r.number, status: r.status, reason: r.reason, createdAt: r.createdAt })),
+      payments: o.payments.map((p: any) => ({ id: p.id, number: p.number, method: p.method, status: p.status, amount: p.amount, receivedAt: p.receivedAt ?? p.createdAt })),
+      invoices: o.invoices.map((i: any) => ({ id: i.id, number: i.number, status: i.status, invoiceDate: i.invoiceDate, dueDate: i.dueDate, total: i.total, balanceDue: i.balanceDue })),
+      shipments: o.shipments.map((s: any) => ({ id: s.id, number: s.number, status: s.status, carrier: s.carrier, trackingNumber: s.trackingNumber, trackingUrl: s.trackingUrl, dispatchedAt: s.dispatchedAt, deliveredAt: s.deliveredAt, receivedByName: s.receivedByName })) };
   }
   @Post('orders/:id/reorder') @RequirePermissions('store.shop')
   async reorder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
@@ -253,5 +272,5 @@ export class StorefrontController {
   @Post('returns') @RequirePermissions('store.account')
   requestReturn(@Body() b: ReturnRequestDto, @CurrentUser() u: AuthUser) { return this.returns.request(u, { salesOrderId: b.salesOrderId, reason: b.reason, items: b.items, customerNotes: b.notes }); }
   @Get('returns') @RequirePermissions('store.account')
-  myReturns(@CurrentUser() u: AuthUser) { return this.prisma.salesReturn.findMany({ where: { customerId: this.customerOf(u) }, orderBy: { createdAt: 'desc' }, include: { items: true, creditNote: { select: { number: true, total: true } } } }); }
+  myReturns(@CurrentUser() u: AuthUser) { return this.prisma.salesReturn.findMany({ where: { customerId: this.customerOf(u) }, orderBy: { createdAt: 'desc' }, omit: { internalNotes: true }, include: { items: { select: { id: true, salesOrderItemId: true, variantId: true, requestedBaseQty: true, receivedBaseQty: true, unitPrice: true } }, creditNote: { select: { number: true, total: true } } } }); }
 }

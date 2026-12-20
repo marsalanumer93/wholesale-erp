@@ -1,7 +1,7 @@
 import { IsDecimalLike } from '../../common/validators';
 import { Body, Controller, Delete, Get, Header, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConsumes, ApiTags, PartialType } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsEnum, IsNumberString, IsObject, IsOptional, IsString, IsUUID, ValidateNested, IsNumber } from 'class-validator';
@@ -31,8 +31,10 @@ class ProductDto {
   @IsOptional() @IsObject() attributes?: Record<string, string[]>;
   @IsArray() @ValidateNested({ each: true }) @Type(() => VariantDto) variants: VariantDto[];
 }
+class ProductUpdateDto extends PartialType(ProductDto) {}
 class ProductQuery extends PageQuery { @IsOptional() @IsUUID() categoryId?: string; @IsOptional() @IsUUID() brandId?: string; @IsOptional() @IsEnum(ProductStatus) status?: ProductStatus }
 class NamedDto { @IsString() name: string; @IsOptional() @IsUUID() parentId?: string; @IsOptional() @IsString() description?: string; @IsOptional() @IsNumber() sortOrder?: number }
+class CategoryUpdateDto extends PartialType(NamedDto) { @IsOptional() @IsBoolean() isActive?: boolean }
 class UnitDto { @IsString() code: string; @IsString() name: string }
 class ImageDto { @IsUUID() fileId: string; @IsOptional() @IsUUID() variantId?: string; @IsOptional() @IsString() altText?: string; @IsOptional() @IsNumber() sortOrder?: number }
 
@@ -63,7 +65,7 @@ export class CatalogController {
   @Post('products') @RequirePermissions('product.create')
   create(@Body() b: ProductDto, @CurrentUser() u: AuthUser) { return this.svc.create(u.id, b); }
   @Patch('products/:id') @RequirePermissions('product.update')
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() b: Partial<ProductDto>, @CurrentUser() u: AuthUser) { return this.svc.update(u.id, id, b); }
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() b: ProductUpdateDto, @CurrentUser() u: AuthUser) { return this.svc.update(u.id, id, b); }
   @Post('products/:id/archive') @RequirePermissions('product.archive')
   archive(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.archive(u.id, id); }
   @Post('variants/:id/barcode') @RequirePermissions('product.update')
@@ -71,7 +73,7 @@ export class CatalogController {
   @Post('products/:id/images') @RequirePermissions('product.update')
   addImage(@Param('id', ParseUUIDPipe) id: string, @Body() b: ImageDto) { return this.prisma.productImage.create({ data: { productId: id, ...b } }); }
   @Delete('products/:id/images/:imageId') @RequirePermissions('product.update')
-  delImage(@Param('imageId', ParseUUIDPipe) imageId: string) { return this.prisma.productImage.delete({ where: { id: imageId } }); }
+  delImage(@Param('id', ParseUUIDPipe) id: string, @Param('imageId', ParseUUIDPipe) imageId: string) { return this.prisma.productImage.deleteMany({ where: { id: imageId, productId: id } }); }
 
   // categories / brands / units
   @Get('categories') @RequirePermissions('product.view')
@@ -79,7 +81,7 @@ export class CatalogController {
   @Post('categories') @RequirePermissions('product.create')
   createCategory(@Body() b: NamedDto) { return this.prisma.category.create({ data: { name: b.name, slug: slugify(b.name), parentId: b.parentId, description: b.description, sortOrder: b.sortOrder ?? 0 } }); }
   @Patch('categories/:id') @RequirePermissions('product.update')
-  updateCategory(@Param('id', ParseUUIDPipe) id: string, @Body() b: Partial<NamedDto>) { return this.prisma.category.update({ where: { id }, data: b }); }
+  updateCategory(@Param('id', ParseUUIDPipe) id: string, @Body() b: CategoryUpdateDto) { return this.prisma.category.update({ where: { id }, data: b }); }
   @Delete('categories/:id') @RequirePermissions('product.archive')
   deleteCategory(@Param('id', ParseUUIDPipe) id: string) { return this.prisma.category.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } }); }
   @Get('brands') @RequirePermissions('product.view')

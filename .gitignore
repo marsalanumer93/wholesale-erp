@@ -5,3 +5,5 @@ dist
 *.log
 coverage
 apps/web/next-env.d.ts
+.env.local
+.env.*.local

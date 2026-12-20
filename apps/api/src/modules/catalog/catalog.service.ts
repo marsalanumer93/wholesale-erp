@@ -154,7 +154,7 @@ export class CatalogService {
       ...(q.search ? { OR: [{ name: { contains: q.search, mode: 'insensitive' } }, { variants: { some: { OR: [{ sku: { contains: q.search, mode: 'insensitive' } }, { barcode: q.search }] } } }] } : {}),
     };
     const [data, total] = await Promise.all([
-      this.prisma.product.findMany({ where, skip: q.skip, take: q.take, orderBy: { name: 'asc' }, include: { category: true, brand: true, baseUnit: true, variants: { where: { deletedAt: null }, include: { balances: true } }, images: { take: 1, include: { file: true } } } }),
+      this.prisma.product.findMany({ where, skip: q.skip, take: q.take, orderBy: { name: 'asc' }, include: { category: true, brand: true, baseUnit: true, variants: { where: { deletedAt: null }, include: { balances: true, units: { include: { unit: true } } } }, images: { take: 1, include: { file: true } } } }),
       this.prisma.product.count({ where }),
     ]);
     return { data, total };

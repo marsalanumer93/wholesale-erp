@@ -152,6 +152,15 @@ async function main() {
       { customerId: corner.id, variantId: variantIds['SOD-COLA'], unitPrice: D(0.41), minQuantity: D(1), effectiveTo: new Date('2027-12-31') },
     ] });
   }
+  // Seeded rows use fixed codes; move the document sequences past them so new records never collide.
+  const syncSeq = async (key: string, prefix: string, table: 'customers' | 'suppliers') => {
+    const [{ max }] = await prisma.$queryRawUnsafe<{ max: number | null }[]>(`SELECT MAX(NULLIF(regexp_replace(code, '\\D', '', 'g'), '')::int) AS max FROM ${table} WHERE code LIKE $1`, `${prefix}%`);
+    if (!max) return;
+    await prisma.$executeRaw`INSERT INTO document_sequences (key, prefix, "nextValue", padding, "updatedAt") VALUES (${key}, ${prefix}, ${max + 1}, 6, now())
+      ON CONFLICT (key) DO UPDATE SET "nextValue" = GREATEST(document_sequences."nextValue", ${max + 1}), "updatedAt" = now()`;
+  };
+  await syncSeq('CUSTOMER', 'C', 'customers');
+  await syncSeq('SUPPLIER', 'S', 'suppliers');
   console.log('Seeded reference + demo data. Default password for all demo users:', process.env.ADMIN_PASSWORD ?? 'ChangeMe123!');
 }
 

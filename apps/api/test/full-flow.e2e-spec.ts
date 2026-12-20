@@ -38,7 +38,7 @@ beforeAll(async () => {
   http = app.getHttpServer();
   const logins: Record<string, string> = {
     admin: 'admin@example.com', purchasing: 'purchasing@example.com', warehouse: 'warehouse@example.com', rep: 'rep@example.com',
-    salesmgr: 'salesmgr@example.com', accountant: 'accounting@example.com', inventory: 'inventory@example.com',
+    salesmgr: 'salesmgr@example.com', owner: 'owner@example.com', accountant: 'accounting@example.com', inventory: 'inventory@example.com',
     corner: 'buyer@cornermarket.example.com', deli: 'orders@downtowndeli.example.com',
   };
   for (const [k, email] of Object.entries(logins)) {
@@ -356,5 +356,68 @@ describe('Storefront & reporting', () => {
   it('every important action is audited', async () => {
     const logs = ok(await api('admin').get('/admin/audit-logs?pageSize=500')).data.map((l: any) => l.action);
     for (const a of ['po.receive', 'order.confirm', 'order.approve', 'shipment.dispatch', 'payment.record', 'return.complete', 'stock_adjustment.post', 'customer_price.set']) expect(logs).toContain(a);
+  });
+});
+
+describe('Security regressions', () => {
+  it('a customer PATCH cannot set status or other unlisted fields (approval cannot be bypassed)', async () => {
+    ok(await request(http).post('/api/v1/auth/register').send({
+      companyName: 'Sneaky Shop LLC', email: 'owner@sneaky.example.com', password: 'Sneaky-Pass-123', firstName: 'Sam', lastName: 'Sneak',
+      address: { line1: '1 Side St', city: 'Columbus', state: 'OH', postalCode: '43004' },
+    }));
+    const c = ok(await api('admin').get('/customers?search=Sneaky')).data[0];
+    expect(c.status).toBe('PENDING_APPROVAL');
+    ok(await api('admin').patch(`/customers/${c.id}`, { status: 'ACTIVE', creditHold: false, notes: 'edited' }));
+    const after = ok(await api('admin').get(`/customers/${c.id}`));
+    expect(after.status).toBe('PENDING_APPROVAL');
+    // and the pending customer cannot shop
+    const t = ok(await request(http).post('/api/v1/auth/login').send({ email: 'owner@sneaky.example.com', password: 'Sneaky-Pass-123' })).accessToken;
+    expect((await request(http).get('/api/v1/store/cart').set('Authorization', `Bearer ${t}`)).status).toBe(403);
+  });
+
+  it('a supplier PATCH cannot change the AP balance', async () => {
+    const before = ok(await api('admin').get(`/suppliers/${ids.bev}`));
+    ok(await api('purchasing').patch(`/suppliers/${ids.bev}`, { apBalance: 0.01, notes: 'n' }));
+    const after = ok(await api('admin').get(`/suppliers/${ids.bev}`));
+    expect(num(after.apBalance)).toBe(num(before.apBalance));
+  });
+
+  it('users without product.view_cost never receive cost data', async () => {
+    const stock = ok(await api('warehouse').get('/inventory/stock?pageSize=50')).data;
+    expect(JSON.stringify(stock)).not.toMatch(/averageCost|totalValue/);
+    const detail = ok(await api('warehouse').get(`/inventory/stock/${ids['SOD-COLA']}`));
+    expect(detail.costHistory).toEqual([]);
+    expect(JSON.stringify(detail.balances)).not.toMatch(/averageCost|totalValue/);
+    expect((await api('warehouse').get('/inventory/valuation')).status).toBe(403);
+    expect(JSON.stringify(ok(await api('admin').get('/inventory/stock?pageSize=50')).data)).toMatch(/averageCost/);
+  });
+
+  it('the storefront never exposes cost or internal notes to customers', async () => {
+    const rets = ok(await api('corner').get('/store/returns'));
+    const raw = JSON.stringify(rets);
+    expect(raw).not.toMatch(/unitCost|internalNotes/);
+    const o = ok(await api('corner').get(`/store/orders/${ids.order1}`));
+    expect(JSON.stringify(o)).not.toMatch(/unitCost|internalNotes|overrideReason/);
+  });
+
+  it('a user manager cannot escalate privileges', async () => {
+    const users = ok(await api('admin').get('/admin/users?pageSize=100')).data;
+    const adminUser = users.find((u: any) => u.email === 'admin@example.com');
+    const repUser = users.find((u: any) => u.email === 'rep@example.com');
+    const cust = ok(await api('admin').get('/admin/users?type=CUSTOMER&pageSize=100')).data.find((u: any) => u.email === 'buyer@cornermarket.example.com');
+    // Business Owner holds user.manage but not role.manage
+    expect((await api('owner').patch(`/admin/users/${repUser.id}`, { roles: ['SUPER_ADMIN'] })).status).toBe(422);
+    expect((await api('owner').patch(`/admin/users/${adminUser.id}`, { status: 'DISABLED' })).status).toBe(422);
+    expect((await api('owner').patch(`/admin/users/${cust.id}`, { roles: ['ACCOUNTANT'] })).status).toBe(422);
+    expect((await api('owner').post('/admin/roles', { key: 'SNEAKY', name: 'Sneaky', permissions: ['role.manage'] })).status).toBe(403);
+    // legitimate change still works
+    ok(await api('owner').patch(`/admin/users/${repUser.id}`, { roles: ['SALES_REP'], priceOverrideMaxPct: '5' }));
+  });
+
+  it('shopping lists accept base-unit lines', async () => {
+    const l = ok(await api('corner').post('/store/lists', { name: 'Weekly', items: [{ variantId: ids['SOD-COLA'], quantity: '24' }] }));
+    expect(l.items).toHaveLength(1);
+    const cart = ok(await api('corner').post(`/store/lists/${l.id}/add-to-cart`));
+    expect(cart.lines.some((x: any) => x.sku === 'SOD-COLA')).toBe(true);
   });
 });

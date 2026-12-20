@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+html, body { background: #f7f7f8; color: #191919; }
+body { -webkit-font-smoothing: antialiased; }
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}

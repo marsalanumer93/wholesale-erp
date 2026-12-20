@@ -65,7 +65,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   async overdueScan() {
     const r = await this.prisma.salesInvoice.updateMany({ where: { status: { in: ['OPEN', 'PARTIALLY_PAID'] }, dueDate: { lt: new Date() }, balanceDue: { gt: 0 } }, data: { status: 'OVERDUE' } });
-    if (r.count) await this.notifyPermission('reports.financial', { type: 'INVOICE_OVERDUE', title: `${r.count} invoice(s) became overdue`, body: 'Review accounts receivable aging.', link: '/admin/reports/ar-aging' });
+    if (r.count) await this.notifyPermission('reports.financial', { type: 'INVOICE_OVERDUE', title: `${r.count} invoice(s) became overdue`, body: 'Review accounts receivable aging.', link: '/admin/reports?report=ar-aging' });
     return d(r.count);
   }
 }
