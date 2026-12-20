@@ -50,13 +50,18 @@ bash .devcontainer/start.sh
 
 ## Put it on your own server (your own web address)
 
-On a Debian or Ubuntu server that already runs Apache, with your domain's DNS pointing to it, sign in over SSH and run one command (replace the domain with yours):
+On a Debian or Ubuntu server, sign in over SSH and run one command (replace the domain with yours):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/marsalanumer93/wholesale-erp/main/deploy/install.sh | sudo bash -s -- shop.example.com
 ```
 
-The script installs Docker, downloads the app to `/opt/wholesale-erp`, creates random secrets, starts everything, adds an Apache site for your domain with a free HTTPS certificate, and loads starting data. It prints the web address and the admin password when it finishes. Running it again updates the app to the latest version and keeps your data. The server needs at least 2 GB of memory and 10 GB of free disk; the script adds swap on smaller servers.
+The script installs Docker if needed, downloads the app to `/opt/wholesale-erp`, creates random secrets, starts everything and loads starting data. The whole app answers on one local port (8095, or the next free one); no other port is opened and other sites on the server are left alone.
+
+- If Apache is installed, the script adds a site for your domain with a free HTTPS certificate.
+- Otherwise, point your domain at the port in whatever routes your domains (Cloudflare Tunnel, Nginx Proxy Manager or nginx). The script prints the exact values.
+
+It prints the admin password at the end. Running it again updates the app and keeps your data. The server needs at least 2 GB of memory and 10 GB of free disk; the script adds swap on smaller servers.
 
 ## Quick start (local development)
 
