@@ -1,0 +1,34 @@
+# Codespaces / Dev Containers: the app container plus PostgreSQL, Redis and a mail catcher.
+services:
+  app:
+    image: mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm
+    volumes:
+      - ../..:/workspaces:cached
+    command: sleep infinity
+    environment:
+      DATABASE_URL: postgresql://wholesale:wholesale@postgres:5432/wholesale?schema=public
+      REDIS_URL: redis://redis:6379
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    depends_on: [postgres, redis, mailpit]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: wholesale
+      POSTGRES_PASSWORD: wholesale
+      POSTGRES_DB: wholesale
+    volumes: [pgdata:/var/lib/postgresql/data]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    # The app container reaches the web UI on mailpit:8025; start.sh forwards it to localhost:8025.
+
+volumes:
+  pgdata:

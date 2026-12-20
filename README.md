@@ -1,5 +1,7 @@
 # Wholesale ERP
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/marsalanumer93/wholesale-erp?quickstart=1)
+
 Web-based wholesale e-commerce and inventory system for a small distribution business. It combines:
 
 - a back office for sales, purchasing, warehouse, inventory, accounting and administration;
@@ -28,6 +30,23 @@ It is a modular monolith: one API process with one module per business area, and
 - **Accounting**: double-entry general ledger posted automatically by every business event, manual journals with reversal, expenses, trial balance, profit & loss, balance sheet, AR/AP aging, sales tax and general ledger by account.
 - **Reports**: sales, profit, inventory, purchasing, aging, expenses, returns and tax, each with Excel and PDF export.
 - **Security**: 10 roles built from 62 granular permissions, rotating refresh tokens, login history, and an append-only audit log of every change.
+
+## Try it in your browser (GitHub Codespaces)
+
+No installation needed. Codespaces runs the whole system on a cloud computer linked to your GitHub account.
+
+1. Click **Open in GitHub Codespaces** above (or **Code → Codespaces → Create codespace on main** on the repository page).
+2. Wait for the first setup to finish, about 5–10 minutes. It installs everything, creates the database, loads demo data and builds the site. Progress shows in the terminal.
+3. The website opens in a new tab. If it doesn't, open the **PORTS** tab at the bottom and click the globe icon next to port **3000 (Website)**.
+4. Sign in with one of the demo logins below. Port **8025 (Emails)** shows the emails the system sends.
+
+Later visits start in under a minute: open the repository, **Code → Codespaces**, and pick your existing codespace. GitHub's free plan includes 60 hours a month on this machine size. Codespaces stop after 30 minutes of inactivity, and you can delete them from https://github.com/codespaces.
+
+If the site isn't running, open a terminal in the codespace and run:
+
+```bash
+bash .devcontainer/start.sh
+```
 
 ## Quick start (local development)
 
